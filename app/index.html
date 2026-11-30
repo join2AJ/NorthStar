@@ -402,7 +402,7 @@ a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center;
 
 /* ================= configuration ================= */
 const API="https://zfinxpsezesqzskhaqad.supabase.co/functions/v1/selaqui-audit";
-const VERSION="2026-11-03.73";
+const VERSION="2026-11-30.74";
 const USERS={ajay:{name:"Ajay Kumar",short:"Ajay",ini:"AK"},anis:{name:"Anis Rao",short:"Anis",ini:"AR"}};
 
 /* ================= reference data ================= */
@@ -2997,7 +2997,7 @@ function accStats(u,ev){
     avg:(()=>{const x=docs.concat(packs).filter(e=>e.detail&&e.detail.ms);return x.length?x.reduce((a,e)=>a+e.detail.ms,0)/x.length:0;})()};
 }
 const dur=ms=>ms>=60000?(ms/60000).toFixed(1)+" min":(ms/1000).toFixed(1)+" s";
-const EVL={"entry.added":"Added observation","entry.edited":"Edited observation","entry.photos-added":"Added photos","entry.withdrawn":"Withdrew entry","note.added":"Added note","photo.upload":"Uploaded photos","auditee.added":"Added auditee","auditee.updated":"Updated auditee","auditee.removed":"Removed auditee","expense.added":"Added expense","password.changed":"Changed password","backup.created":"Backup made","backup.downloaded":"Downloaded backup","entries.restored":"Restored entries","entries.moved":"Moved entries","entries.folded":"Merged entries","login.ok":"Signed in","logout":"Signed out","login.failed":"Wrong password","login.blocked":"Blocked (too many attempts)","login.expired":"Tried after access ended","report.doc":"Opened document","report.pack":"Downloaded ZIP","session.ping":"Active","access.granted":"Access given","access.updated":"Access changed","access.removed":"Access removed","access.stats-reset":"Analytics reset","password.reset":"Password reset by admin","sessions.signed-out-all":"Signed out everyone"};
+const EVL={"entry.added":"Added observation","entry.edited":"Edited observation","entry.photos-added":"Added photos","entry.withdrawn":"Withdrew entry","note.added":"Added note","photo.upload":"Uploaded photos","auditee.added":"Added auditee","auditee.updated":"Updated auditee","auditee.removed":"Removed auditee","expense.added":"Added expense","password.changed":"Changed password","backup.created":"Backup made","backup.downloaded":"Downloaded backup","entries.restored":"Restored entries","entries.moved":"Moved entries","entries.folded":"Merged entries","login.ok":"Signed in","logout":"Signed out","login.failed":"Wrong password","login.blocked":"Blocked (too many attempts)","login.expired":"Tried after access ended","report.doc":"Opened document","report.pack":"Downloaded ZIP","session.ping":"Active","access.granted":"Access given","access.updated":"Access changed","access.removed":"Access removed","access.stats-reset":"Analytics reset","password.reset":"Password reset by admin","doc.uploaded":"Uploaded project document","doc.downloaded":"Downloaded project document","doc.deleted":"Deleted project document","sessions.signed-out-all":"Signed out everyone"};
 function accessSheet(){
   const S=ui.sheet,A=ACC,nm=u=>(((A&&A.users)||[]).find(c=>c.username===u)||((A&&A.clients)||[]).find(c=>c.username===u)||{}).display_name||uname(u)||"-";
   let h='<div class="sh-top"><button class="x" data-act="close">Back</button><div class="sh-title">Access &amp; analytics</div></div><div class="sh-body">';
@@ -3026,6 +3026,7 @@ function accessSheet(){
        '<div class="small" style="margin-top:6px"><b>Sites:</b> '+(P.sites||[]).map(s=>SITE[s]?esc(SITE[s].no+". "+SITE[s].name):s).join(", ")+'<br><b>Can download:</b> '+(P.items||[]).map(k=>esc(partLabel(k))).join(", ")+(c.note?'<br><span class="muted">'+esc(c.note)+'</span>':'')+'</div>'+
        '<div class="small muted" style="margin-top:6px">'+x.logins+' sign-in'+(x.logins===1?"":"s")+' · '+(((A.sessions||[]).find(z=>z.actor===c.username)||{}).minutes||0)+' min active · '+x.docs.length+' document'+(x.docs.length===1?"":"s")+' · '+x.packs.length+' ZIP'+(x.packs.length===1?"":"s")+(x.last?' · last sign-in '+esc(fmtIST(x.last)):'')+'</div>'+
        '<div class="btn-row"><button class="btn sm" data-act="acedit" data-v="'+esc(c.username)+'">Change</button><button class="btn sm" data-act="acext" data-v="'+esc(c.username)+'">+10 days</button><button class="btn sm" data-act="actoggle" data-v="'+esc(c.username)+'">'+(c.disabled?"Enable":"Disable")+'</button><button class="btn sm danger" data-act="acdel" data-v="'+esc(c.username)+'">Remove</button><button class="btn sm" data-act="acreset" data-v="'+esc(c.username)+'">Reset analytics</button></div></div>';}).join("");
+    h+=accDocsHTML();
     h+=accPwHTML(A);
     return h+'</div>';
   }
@@ -3117,6 +3118,28 @@ function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v))),m=v/p;const n
   document.addEventListener("pointermove",e=>{const el=e.target.closest&&e.target.closest(".vz [data-tip]");if(el)show(el,e.clientX,e.clientY);else hide();});
   document.addEventListener("pointerdown",e=>{const el=e.target.closest&&e.target.closest(".vz [data-tip]");if(el)show(el,e.clientX,e.clientY);else hide();});
   addEventListener("scroll",hide,true);})();
+// ---- admin: private project documents (invoices, POs) - only the admin login can see them
+let ADOCS=null;
+async function loadDocs(){try{const r=await api("access.docs",{op:"list"});ADOCS={files:r.files,err:""};}catch(e){ADOCS={files:[],err:e.message};}if(ui.sheet&&ui.sheet.type==="access")renderSheet();}
+function accDocsHTML(){
+  if(!ADOCS){setTimeout(loadDocs,0);ADOCS={files:[],err:"",loading:true};}
+  const kb=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" KB";
+  let h='<div class="card" style="border-left:5px solid var(--brand)"><div class="card-t">📁 Project documents</div><div class="small muted" style="margin:3px 0 8px">Invoices, POs and other papers for this project. Only your admin login can see these - not Anis, not Northstar. Kept in private storage; each download link works for 5 minutes.</div>';
+  if(ADOCS.loading)h+='<div class="small muted">Loading…</div>';
+  else if(ADOCS.err)h+='<div class="small" style="color:var(--crit)">Could not load: '+esc(ADOCS.err)+'</div>';
+  else if(!ADOCS.files.length)h+='<div class="small muted">No documents yet.</div>';
+  else h+=ADOCS.files.map(f=>'<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b style="overflow-wrap:anywhere">'+esc(f.name)+'</b><div class="small muted">'+esc(kb(f.size))+(f.at?' · '+esc(fmtIST(f.at)):'')+'</div></div><div class="btn-row" style="margin:0;flex:none"><button class="btn sm primary" data-act="docget" data-v="'+esc(f.name)+'">Download</button><button class="btn sm" data-act="docdel" data-v="'+esc(f.name)+'">Delete</button></div></div>').join("");
+  h+='<div class="btn-row" style="border-top:1px solid var(--line);padding-top:10px"><label class="btn">⬆ Upload document<input type="file" id="doc-up" accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,.png,.jpg,.jpeg,.zip" hidden></label><button class="btn" data-act="docreload">Refresh</button></div></div>';
+  return h;
+}
+document.addEventListener("change",async ev=>{const t=ev.target;if(!t||t.id!=="doc-up"||!t.files||!t.files[0])return;const f=t.files[0];t.value="";
+  const name=f.name.replace(/[^A-Za-z0-9 ._()-]/g,"_").replace(/^[^A-Za-z0-9]+/,"");
+  if(f.size>15*1048576){toast("Too large (15 MB max).",3500);return;}
+  if((ADOCS&&ADOCS.files||[]).some(x=>x.name===name)&&!confirm("Replace the existing "+name+"?"))return;
+  try{toast("Uploading "+name+"…",60000);const r=await api("access.docs",{op:"upload",name});
+    const up=await fetch(r.url,{method:"PUT",headers:{"content-type":f.type||"application/octet-stream","x-upsert":"true"},body:f});
+    if(!up.ok)throw new Error("Upload failed ("+up.status+")");toast("Uploaded "+name+".",3000);loadDocs();}catch(e){toast(e.message,4500);}});
+
 // ---- admin: new password for anyone, sign everyone out
 function accPwHTML(A){
   const S=ui.sheet,users=(A.users||[]).slice().sort((a,b)=>({admin:0,auditor:1,client:2}[a.role]??3)-({admin:0,auditor:1,client:2}[b.role]??3)||a.username.localeCompare(b.username));
@@ -3281,6 +3304,9 @@ document.addEventListener("click",async ev=>{
     case "accopypw":{const t=ui.sheet&&ui.sheet.pwShown&&ui.sheet.pwShown.password;if(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Copied.",2000)).catch(()=>toast("Select the password and copy it.",3000));}break;}
     case "achidepw":if(ui.sheet&&ui.sheet.pwShown&&!ui.sheet.pwShown.applied)break;if(ui.sheet)ui.sheet.pwShown=null;renderSheet();break;
     case "acsignoutall":if(confirm("Sign out everyone (Ajay, Anis and client logins) on every device except this one?")){api("access.signOutAll").then(r=>toast("Signed out "+r.sessions+" session"+(r.sessions===1?"":"s")+".",4000)).catch(e=>toast(e.message,4500));}break;
+    case "docget":api("access.docs",{op:"get",name:v}).then(r=>{const a=document.createElement("a");a.href=r.url;a.download=v;document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1000);}).catch(e=>toast(e.message,4500));break;
+    case "docdel":if(confirm("Delete "+v+" permanently?"))api("access.docs",{op:"delete",name:v}).then(()=>{toast("Deleted.",2500);loadDocs();}).catch(e=>toast(e.message,4500));break;
+    case "docreload":loadDocs();break;
     case "acreset":if(confirm("Reset the analytics for @"+v+"? Their sign-ins, time and downloads will count from now, and they will be signed out. The audit trail keeps every record.")){api("access.resetStats",{username:v}).then(()=>{toast("Analytics for @"+v+" now count from this moment.",4000);loadAccess();}).catch(e=>toast(e.message,4000));}break;
     case "actoggle":accQuick(v,b=>{b.disabled=!b.disabled;});break;
     case "acdel":if(confirm("Remove the login @"+v+"? They will no longer be able to sign in. Their activity stays in the audit trail.")){api("access.delete",{username:v}).then(loadAccess).catch(e=>toast(e.message,4000));}break;

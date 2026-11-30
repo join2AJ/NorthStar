@@ -169,6 +169,15 @@ async function makeBackup(req: Request, actor: string | null, trigger: string, g
   return { path, entries: rows.length, bytes: body.length, pruned };
 }
 
+/* ---------- admin-only project documents (invoices etc.) in the private bucket ---------- */
+const ADMIN_DIR = "admin/docs";
+const DOC_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,120}\.(pdf|xlsx|xls|docx|doc|csv|png|jpg|jpeg|zip)$/;
+function docPath(name: unknown) {
+  const n = String(name || "").trim();
+  if (!DOC_NAME_RE.test(n)) throw new HttpError(400, "Use a file name with letters, numbers, spaces, dots, dashes or brackets (pdf, xlsx, docx, csv, png, jpg or zip).");
+  return `${ADMIN_DIR}/${n}`;
+}
+
 /* ---------- handlers ---------- */
 async function handle(req: Request, b: any) {
   const action = String(b.action || "");
@@ -435,6 +444,36 @@ async function handle(req: Request, b: any) {
       await sql`delete from selaqui.users where username = ${username}`;
       await logActivity(req, me.username, "access.removed", username, null, b.geo);
       return { ok: true };
+    }
+
+    case "access.docs": {
+      // Admin-only project documents: list, download link, upload link, delete.
+      const op = String(b.op || "list");
+      if (op === "list") {
+        const { data, error } = await sb.storage.from(BUCKET).list(ADMIN_DIR, { limit: 200, sortBy: { column: "created_at", order: "desc" } });
+        if (error) throw new HttpError(500, error.message);
+        return { files: (data || []).filter((f: any) => f.id).map((f: any) => ({ name: f.name, size: f.metadata?.size || 0, at: f.created_at || f.updated_at })) };
+      }
+      const path = docPath(b.name);
+      if (op === "get") {
+        const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 300, { download: String(b.name) });
+        if (error) throw new HttpError(404, "File not found.");
+        await logActivity(req, me.username, "doc.downloaded", path, null, b.geo);
+        return { url: data.signedUrl };
+      }
+      if (op === "upload") {
+        const { data, error } = await sb.storage.from(BUCKET).createSignedUploadUrl(path, { upsert: true });
+        if (error) throw new HttpError(500, error.message);
+        await logActivity(req, me.username, "doc.uploaded", path, null, b.geo);
+        return { url: data.signedUrl, path };
+      }
+      if (op === "delete") {
+        const { error } = await sb.storage.from(BUCKET).remove([path]);
+        if (error) throw new HttpError(500, error.message);
+        await logActivity(req, me.username, "doc.deleted", path, null, b.geo);
+        return { ok: true };
+      }
+      throw new HttpError(400, "Bad request");
     }
 
     case "access.resetPassword": {
